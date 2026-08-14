@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from duckduckgo_search import DDGS
 import google.generativeai as genai
 
+import telegram.error
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     ApplicationBuilder,
@@ -25,23 +26,26 @@ from telegram.ext import (
     ContextTypes
 )
 
+import nest_asyncio
+nest_asyncio.apply()
+
 # ==========================================
-# 🌐 1. Render 웹서비스 포트 감지용 가짜 웹서버 (에러 방지 핵심)
+# 🌐 1. Render 웹서비스 헬스체크 서버 (서버 꺼짐 방지)
 # ==========================================
 class HealthCheckHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b"Bot is running successfully!")
+    # Render 로그를 깔끔하게 유지하기 위해 로그 출력 무음 처리
+    def log_message(self, format, *args):
+        pass
 
 def run_health_check_server():
     port = int(os.environ.get("PORT", 8080))
     server = HTTPServer(("0.0.0.0", port), HealthCheckHandler)
-    print(f"🌐 Render 포트 {port}에서 헬스체크 서버 가동 중...")
+    print(f"🌐 웹서버 포트 {port} 가동 완료 (Render 헬스체크용)")
     server.serve_forever()
-
-# 배경 쓰레드로 웹서버 실행
-threading.Thread(target=run_health_check_server, daemon=True).start()
 
 # ==========================================
 # 🔤 2. 한글 폰트 자동 다운로드 (Render 한글 깨짐 방지)
@@ -59,8 +63,6 @@ def download_korean_font():
             print("✅ 폰트 다운로드 완료!")
         except Exception as e:
             print(f"⚠️ 폰트 다운로드 실패: {e}")
-
-download_korean_font()
 
 # ==========================================
 # ⚙️ 3. API 및 계정 설정
@@ -341,14 +343,39 @@ async def process_and_send(update_or_query, selected_news):
         await message_target.reply_text(f"에러가 발생했습니다: {e}")
 
 # ==========================================
-# 🚀 봇 실행
+# 🚀 봇 실행 (에러 방어 및 무한 루프 적용)
 # ==========================================
-app = ApplicationBuilder().token(TELEGRAM_BOT_TOKEN).build()
+def main():
+    # 1. 백그라운드 웹서버 쓰레드 가동 (Render 강제 종료 방지용)
+    threading.Thread(target=run_health_check_server, daemon=True).start()
+    
+    # 2. 한글 폰트 다운로드
+    download_korean_font()
 
-app.add_handler(CommandHandler("news", news_command))
-app.add_handler(CommandHandler("newslink", newslink_command))
-app.add_handler(CallbackQueryHandler(button_click))
+    # 3. 봇 무한 재시작 루프 (Conflict 에러 완벽 방어)
+    while True:
+        try:
+            print("🤖 봇 연결을 시도합니다...")
+            app = ApplicationBuilder().token(TELEGRAM_BOT_TOKEN).build()
+            
+            app.add_handler(CommandHandler("news", news_command))
+            app.add_handler(CommandHandler("newslink", newslink_command))
+            app.add_handler(CallbackQueryHandler(button_click))
 
-print("🤖 봇이 정상적으로 시작되었습니다.")
+            print("✅ 봇이 정상적으로 시작되었습니다. 텔레그램에서 명령어를 입력하세요.")
+            # 봇 가동! 에러가 나면 아래의 except 구문으로 떨어짐
+            app.run_polling(drop_pending_updates=True, close_loop=False)
+            break  # 의도적으로 봇을 껐을 때만 루프 탈출
+            
+        except telegram.error.Conflict:
+            print("⚠️ [충돌 감지] 코랩이나 이전 서버에서 봇이 아직 켜져 있습니다.")
+            print("⏳ 10초 대기 후 자동으로 다시 연결을 시도합니다... (서버는 죽지 않습니다)")
+            time.sleep(10) # 10초 대기 후 while 루프 처음으로 돌아가 재연결 시도
+            
+        except Exception as e:
+            print(f"⚠️ [알 수 없는 에러 발생] {e}")
+            print("⏳ 10초 대기 후 재시작합니다...")
+            time.sleep(10)
 
-app.run_polling(drop_pending_updates=True, close_loop=False)
+if __name__ == "__main__":
+    main()
