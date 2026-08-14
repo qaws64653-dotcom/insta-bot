@@ -1,8 +1,354 @@
-python-telegram-bot
-google-generativeai
-feedparser
-Pillow==10.4.0
-requests
-nest-asyncio
-duckduckgo-search
-beautifulsoup4
+import logging
+import random
+import feedparser
+import requests
+import io
+import textwrap
+import time
+import urllib.parse
+import html
+import re
+import os
+import threading
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from bs4 import BeautifulSoup
+
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from duckduckgo_search import DDGS
+import google.generativeai as genai
+
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import (
+    ApplicationBuilder,
+    CommandHandler,
+    CallbackQueryHandler,
+    ContextTypes
+)
+
+# ==========================================
+# 🌐 1. Render 웹서비스 포트 감지용 가짜 웹서버 (에러 방지 핵심)
+# ==========================================
+class HealthCheckHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is running successfully!")
+
+def run_health_check_server():
+    port = int(os.environ.get("PORT", 8080))
+    server = HTTPServer(("0.0.0.0", port), HealthCheckHandler)
+    print(f"🌐 Render 포트 {port}에서 헬스체크 서버 가동 중...")
+    server.serve_forever()
+
+# 배경 쓰레드로 웹서버 실행
+threading.Thread(target=run_health_check_server, daemon=True).start()
+
+# ==========================================
+# 🔤 2. 한글 폰트 자동 다운로드 (Render 한글 깨짐 방지)
+# ==========================================
+FONT_PATH = "NanumGothicBold.ttf"
+
+def download_korean_font():
+    if not os.path.exists(FONT_PATH):
+        print("⏬ 한글 폰트(나눔고딕) 다운로드 중...")
+        try:
+            url = "https://github.com/google/fonts/raw/main/ofl/nanumgothic/NanumGothic-Bold.ttf"
+            res = requests.get(url, timeout=15)
+            with open(FONT_PATH, "wb") as f:
+                f.write(res.content)
+            print("✅ 폰트 다운로드 완료!")
+        except Exception as e:
+            print(f"⚠️ 폰트 다운로드 실패: {e}")
+
+download_korean_font()
+
+# ==========================================
+# ⚙️ 3. API 및 계정 설정
+# ==========================================
+TELEGRAM_BOT_TOKEN = "8903741784:AAEoRpRjdb7WfbyEQsPCGf7dSWCy0T4StJ4"
+GEMINI_API_KEY = "AQ.Ab8RN6LLV_QSnm0Oec1gnhtCoZedp-yQpBJGkXhjhk5bjlEc4w"
+POLLINATIONS_API_KEY = "sk_506koBMl8d1CHAq995xEn40hQTJzfIpe"
+MY_INSTAGRAM_ID = "_dear.news"
+
+# ==========================================
+# 🧠 Gemini 설정
+# ==========================================
+genai.configure(api_key=GEMINI_API_KEY)
+
+def safe_generate_content(prompt, max_retries=3, wait_sec=3):
+    last_error = None
+    candidate_models = ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro", "gemini-pro"]
+    
+    for model_name in candidate_models:
+        try:
+            model = genai.GenerativeModel(model_name)
+            for attempt in range(max_retries):
+                try:
+                    response = model.generate_content(prompt)
+                    if response and hasattr(response, 'text') and response.text:
+                        clean_text = response.text.replace("**", "").replace("##", "")
+                        return clean_text
+                except Exception as e:
+                    last_error = e
+                    if "404" in str(e).lower() or "not found" in str(e).lower(): break
+                    if "429" in str(e).lower() or "quota" in str(e).lower():
+                        time.sleep(wait_sec)
+                        continue
+                    break
+        except: continue
+    raise last_error if last_error else Exception("Gemini API 응답 생성 실패.")
+
+# ==========================================
+# 📰 뉴스 수집 및 링크 크롤링
+# ==========================================
+NEWS_CACHE = {}
+
+def fetch_top_news():
+    rss_urls = [
+        "https://news.google.com/rss/search?q=%EC%84%B1%EA%B0%88%EB%93%B1+OR+%EC%A0%A0%EB%8D%94+OR+%EB%85%BC%EB%9E%80+OR+%EC%82%AC%EA%B3%A0+OR+%EC%9E%AC%ED%8C%90+OR+%EC%B6%A9%EA%B2%A9&hl=ko&gl=KR&ceid=KR:ko",
+        "https://news.google.com/rss/headlines/section/topic/NATION?hl=ko&gl=KR&ceid=KR:ko"
+    ]
+
+    all_items = []
+    for url in rss_urls:
+        try:
+            feed = feedparser.parse(url)
+        except: continue
+
+        for entry in feed.entries:
+            raw_title = entry.title
+            source_name = "실시간 뉴스"
+            if " - " in raw_title:
+                parts = raw_title.rsplit(" - ", 1)
+                raw_title = parts[0]
+                source_name = parts[1]
+            all_items.append({"title": raw_title, "link": entry.link, "source": source_name, "body": ""})
+
+    random.shuffle(all_items)
+    return all_items[:5]
+
+def scrape_custom_link(url):
+    try:
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+        res = requests.get(url, headers=headers, timeout=10)
+        soup = BeautifulSoup(res.text, 'html.parser')
+        
+        title = soup.title.string.strip() if soup.title else "제목 없음"
+        paragraphs = soup.find_all('p')
+        body = " ".join([p.text.strip() for p in paragraphs[:5]])
+        
+        return {"title": title, "link": url, "source": "커스텀 링크", "body": body[:1000]}
+    except Exception as e:
+        print(f"링크 크롤링 실패: {e}")
+        return None
+
+# ==========================================
+# 🧠 AI 기획 프롬프트
+# ==========================================
+def process_news_with_ai(news_item):
+    news_title = news_item["title"]
+    news_source = news_item["source"]
+    news_body = news_item.get("body", "")
+
+    prompt = f"""
+너는 인스타그램 100만 팔로워를 가진 어그로 및 후킹의 신, 천재 뉴스 에디터다.
+뉴스 제목: {news_title}
+참고 내용: {news_body}
+출처: {news_source}
+
+[작업 지시사항]
+1. 톤앤매너: 절대 없는 사실을 지어내지 마라. 하지만 팩트 기반 안에서 사람들이 갑론을박을 펼치고 댓글을 달 수밖에 없도록 자극적이고 도파민 터지는 문구를 사용해라. (특히 성별 이슈, 재판, 사고 등의 경우 논쟁거리를 던져라).
+2. 텍스트 포맷 (매우 중요): 
+   - 이모티콘(이모지)은 전체 글에서 딱 1~2개만 제한적으로 사용해라.
+   - 글씨를 굵게 만드는 ** 기호나, 글씨를 키우는 # 기호 등 마크다운(Markdown) 기호는 절대 쓰지 마라. 순수 텍스트로만 써라.
+   - 해시태그는 맨 마지막에 정확히 5개만 작성해라. (첫 번째는 무조건 #뉴스 이며, 나머지 4개는 기사 핵심 키워드)
+3. 사진 기획:
+   - 특정 유명인/장소가 핵심이면 사진방식을 '실사검색'으로 해라.
+   - 일반 사건(사고, 재판, 익명 이슈)이면 'AI생성'으로 해라. AI 프롬프트는 잔인한 묘사를 피하되, CCTV, 스마트폰 직찍 느낌의 극사실주의 영어 프롬프트를 짜라.
+
+아래 형식에 맞춰 정확히 작성해라:
+
+사진방식: [실사검색 또는 AI생성]
+검색키워드: [실사검색일 경우 구글에서 검색할 명사 / AI생성이면 '없음']
+이미지프롬프트: [AI생성일 경우 폰카, CCTV 느낌의 극사실주의 영어 묘사 / 실사검색이면 '없음']
+카테고리: [이슈집중 / 화제집중 / 논란의중심 중 1]
+제목: [카드뉴스 표지용 - 어그로 끌리는 도파민 폭발 자극적 제목 15~25자]
+[인스타본문]
+🚨 {news_title}
+
+(팩트 기반 자극적 썰풀이, 흥미 유발, 논쟁 유도 질문 등 최소 8줄 이상 작성)
+
+출처: {news_source}
+@{MY_INSTAGRAM_ID}
+
+#뉴스 #[해시태그2] #[해시태그3] #[해시태그4] #[해시태그5]
+"""
+    response_text = safe_generate_content(prompt)
+    data = {}
+
+    split_match = re.search(r'\[?\s*인스타\s*본문\s*\]?:?', response_text, re.IGNORECASE)
+    if split_match:
+        data["인스타본문"] = response_text[split_match.end():].strip()
+        meta_part = response_text[:split_match.start()]
+    else:
+        data["인스타본문"] = f"🚨 {news_title}\n\n자세한 내용은 카드뉴스를 확인하세요!\n@{MY_INSTAGRAM_ID}\n\n#뉴스"
+        meta_part = response_text
+
+    for line in meta_part.strip().split("\n"):
+        if ":" in line:
+            key, value = line.split(":", 1)
+            data[re.sub(r'[*#_`]', '', key).strip()] = value.strip()
+
+    return data
+
+# ==========================================
+# 🖼️ 이미지 처리
+# ==========================================
+def get_real_person_image(keyword):
+    try:
+        results = DDGS().images(keyword, max_results=5)
+        for res in results:
+            img_url = res.get('image')
+            try:
+                response = requests.get(img_url, timeout=5)
+                if response.status_code == 200:
+                    return Image.open(io.BytesIO(response.content)).convert("RGB")
+            except: continue
+    except: pass
+    return None
+
+def get_ai_image(prompt_text):
+    clean_prompt = prompt_text.replace("\n", " ").strip()
+    realism_prompt = "amateur photography, shot on smartphone, unedited raw photo, mundane reality, completely realistic, no blood, no gore --nologo"
+    final_prompt = f"{clean_prompt}, {realism_prompt}"[:350]
+    
+    encoded_prompt = urllib.parse.quote(final_prompt)
+    url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1080&height=1350&nologo=true"
+    
+    try:
+        res = requests.get(url, timeout=30)
+        if res.status_code == 200:
+            return Image.open(io.BytesIO(res.content)).convert("RGB")
+    except: pass
+    return Image.new("RGB", (1080, 1350), (45, 45, 45))
+
+# ==========================================
+# 🎨 카드뉴스 디자인
+# ==========================================
+def wrap_korean_text(text, max_chars_per_line):
+    lines, current_line = [], ""
+    for word in text.split(' '):
+        if len(current_line) + len(word) + 1 <= max_chars_per_line:
+            current_line += f" {word}" if current_line else word
+        else:
+            if current_line: lines.append(current_line)
+            current_line = word
+    if current_line: lines.append(current_line)
+    return "\n".join(lines)
+
+def generate_single_card(ai_data):
+    img = None
+    if "실사" in ai_data.get("사진방식", "") and ai_data.get("검색키워드") and ai_data.get("검색키워드") != "없음":
+        img = get_real_person_image(ai_data["검색키워드"])
+    
+    if img is None:
+        img = get_ai_image(ai_data.get("이미지프롬프트", "candid photo of everyday life"))
+
+    bg = img.resize((1080, 1350))
+    gradient = Image.new('RGBA', (1080, 1350), (0,0,0,0))
+    draw_grad = ImageDraw.Draw(gradient)
+    for i in range(600, 1350):
+        alpha = int(255 * ((i - 600) / 750))
+        draw_grad.line([(0, i), (1080, i)], fill=(0, 0, 0, alpha))
+    bg.paste(gradient, mask=gradient)
+
+    try:
+        font_title = ImageFont.truetype(FONT_PATH, 90)
+        font_cat = ImageFont.truetype(FONT_PATH, 45)
+    except:
+        font_title = font_cat = ImageFont.load_default()
+
+    d = ImageDraw.Draw(bg)
+    category = ai_data.get("카테고리", "이슈집중")
+    title_text = ai_data.get("제목", "충격적인 소식")
+    wrapped_title = wrap_korean_text(title_text, max_chars_per_line=11)
+
+    d.rectangle([65, 800, 65 + len(category)*45 + 30, 870], fill=(220, 38, 38))
+    d.text((80, 810), category, fill=(255,255,255), font=font_cat)
+    d.text((70, 900), wrapped_title, fill=(255,255,255), font=font_title, spacing=25)
+    d.text((70, 1220), f"@{MY_INSTAGRAM_ID}", fill=(180, 180, 180), font=font_cat)
+
+    file_path = "card_final.png"
+    bg.save(file_path)
+    return file_path
+
+# ==========================================
+# 🤖 텔레그램 명령어 핸들러
+# ==========================================
+async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    news_list = fetch_top_news()
+    if not news_list:
+        await update.message.reply_text("뉴스를 가져오는 데 실패했습니다.")
+        return
+
+    msg = "🔥 <b>오늘의 핫이슈 (도파민 충전용):</b>\n\n"
+    keyboard = []
+    for i, item in enumerate(news_list):
+        NEWS_CACHE[str(i)] = item
+        msg += f"<b>{i+1}.</b> [{html.escape(item['source'])}] {html.escape(item['title'])}\n\n"
+        keyboard.append([InlineKeyboardButton(f"{i+1}번 뉴스로 만들기 🚀", callback_data=str(i))])
+
+    await update.message.reply_text(msg, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
+
+async def newslink_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.message.reply_text("사용법: /newslink [뉴스기사 URL]")
+        return
+    
+    url = context.args[0]
+    await update.message.reply_text(f"🔗 링크 분석 중...\n{url}")
+    
+    scraped_news = scrape_custom_link(url)
+    if not scraped_news:
+        await update.message.reply_text("기사 내용을 불러오지 못했습니다.")
+        return
+        
+    await process_and_send(update, scraped_news)
+
+async def button_click(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    selected_news = NEWS_CACHE.get(query.data)
+    await process_and_send(query, selected_news)
+
+async def process_and_send(update_or_query, selected_news):
+    message_target = update_or_query.message if hasattr(update_or_query, 'message') else update_or_query
+    
+    await message_target.reply_text("⏳ AI가 도파민 터지는 카드뉴스와 본문을 제작 중입니다...")
+
+    try:
+        ai_data = process_news_with_ai(selected_news)
+        file_path = generate_single_card(ai_data)
+
+        await message_target.reply_photo(photo=open(file_path, "rb"))
+        
+        safe_insta_text = html.escape(ai_data.get("인스타본문", ""))
+        await message_target.reply_text(
+            f"📝 <b>인스타 복사용 본문:</b>\n\n<code>{safe_insta_text}</code>", 
+            parse_mode="HTML"
+        )
+    except Exception as e:
+        await message_target.reply_text(f"에러가 발생했습니다: {e}")
+
+# ==========================================
+# 🚀 봇 실행
+# ==========================================
+app = ApplicationBuilder().token(TELEGRAM_BOT_TOKEN).build()
+
+app.add_handler(CommandHandler("news", news_command))
+app.add_handler(CommandHandler("newslink", newslink_command))
+app.add_handler(CallbackQueryHandler(button_click))
+
+print("🤖 봇이 정상적으로 시작되었습니다.")
+
+app.run_polling(drop_pending_updates=True, close_loop=False)
