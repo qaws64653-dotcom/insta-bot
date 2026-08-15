@@ -112,33 +112,44 @@ def safe_generate_content(prompt, max_retries=3, wait_sec=3):
     raise last_error if last_error else Exception("Gemini API 응답 생성 실패.")
 
 # ==========================================
-# 📰 뉴스 수집 및 링크 크롤링
+# 📰 뉴스 수집 및 링크 크롤링 (수정 완료: 총 10개)
 # ==========================================
 NEWS_CACHE = {}
 
 def fetch_top_news():
-    rss_urls = [
+    # 1. 기존 주제 (메인 이슈 5개)
+    main_urls = [
         "https://news.google.com/rss/search?q=%EC%84%B1%EA%B0%88%EB%93%B1+OR+%EC%A0%A0%EB%8D%94+OR+%EB%85%BC%EB%9E%80+OR+%EC%82%AC%EA%B3%A0+OR+%EC%9E%AC%ED%8C%90+OR+%EC%B6%A9%EA%B2%A9&hl=ko&gl=KR&ceid=KR:ko",
         "https://news.google.com/rss/headlines/section/topic/NATION?hl=ko&gl=KR&ceid=KR:ko"
     ]
+    
+    # 2. 웃기거나 재밌는 뉴스/정보 (5개)
+    fun_urls = [
+        "https://news.google.com/rss/search?q=%EC%9B%83%EA%B8%B4+OR+%ED%99%A9%EB%8B%B9+OR+%ED%95%B4%EC%99%B8%ED%86%A0%ED%94%BD+OR+%EC%9D%B4%EC%83%89+OR+%ED%99%94%EC%A0%9C&hl=ko&gl=KR&ceid=KR:ko"
+    ]
 
-    all_items = []
-    for url in rss_urls:
-        try:
-            feed = feedparser.parse(url)
-        except: continue
+    def parse_rss(urls):
+        items = []
+        for url in urls:
+            try:
+                feed = feedparser.parse(url)
+                for entry in feed.entries:
+                    raw_title = entry.title
+                    source_name = "실시간 뉴스"
+                    if " - " in raw_title:
+                        parts = raw_title.rsplit(" - ", 1)
+                        raw_title = parts[0]
+                        source_name = parts[1]
+                    items.append({"title": raw_title, "link": entry.link, "source": source_name, "body": ""})
+            except:
+                continue
+        random.shuffle(items)
+        return items
 
-        for entry in feed.entries:
-            raw_title = entry.title
-            source_name = "실시간 뉴스"
-            if " - " in raw_title:
-                parts = raw_title.rsplit(" - ", 1)
-                raw_title = parts[0]
-                source_name = parts[1]
-            all_items.append({"title": raw_title, "link": entry.link, "source": source_name, "body": ""})
+    main_items = parse_rss(main_urls)[:5]
+    fun_items = parse_rss(fun_urls)[:5]
 
-    random.shuffle(all_items)
-    return all_items[:5]
+    return main_items + fun_items
 
 def scrape_custom_link(url):
     try:
@@ -232,7 +243,6 @@ def get_real_person_image(keyword):
 
 def get_ai_image(prompt_text):
     clean_prompt = prompt_text.replace("\n", " ").strip()
-    # AI 티를 없애기 위해 CCTV, 폰카 직찍, 화질 저하 느낌 등을 강조하는 프롬프트 삽입
     realism_prompt = "hyper-realistic, cctv camera footage, amateur smartphone candid photo, unedited, realistic texture, natural lighting, poorly lit, absolutely no ai generated look, indistinguishable from reality, completely realistic --nologo"
     final_prompt = f"{clean_prompt}, {realism_prompt}"[:350]
     
@@ -272,7 +282,6 @@ def generate_single_card(ai_data):
     gradient = Image.new('RGBA', (1080, 1350), (0,0,0,0))
     draw_grad = ImageDraw.Draw(gradient)
     
-    # 그라데이션 범위를 조금 더 위부터 시작하여 제목과 아이디가 잘 보이게 함
     for i in range(500, 1350):
         alpha = int(255 * ((i - 500) / 850))
         draw_grad.line([(0, i), (1080, i)], fill=(0, 0, 0, alpha))
@@ -289,15 +298,9 @@ def generate_single_card(ai_data):
     title_text = ai_data.get("제목", "충격적인 소식")
     wrapped_title = wrap_korean_text(title_text, max_chars_per_line=11)
 
-    # 위치 수정: 인스타 아이디 -> 카테고리 태그 -> 제목 순서로 위에서 아래로 배치
-    # 1. 인스타 아이디 (제목 위 배치)
     d.text((70, 780), f"@{MY_INSTAGRAM_ID}", fill=(200, 200, 200), font=font_cat)
-    
-    # 2. 카테고리 태그 (빨간 박스)
     d.rectangle([65, 840, 65 + len(category)*45 + 30, 910], fill=(220, 38, 38))
     d.text((80, 850), category, fill=(255,255,255), font=font_cat)
-    
-    # 3. 메인 제목
     d.text((70, 940), wrapped_title, fill=(255,255,255), font=font_title, spacing=25)
 
     file_path = "card_final.png"
@@ -305,7 +308,7 @@ def generate_single_card(ai_data):
     return file_path
 
 # ==========================================
-# 🤖 텔레그램 명령어 핸들러
+# 🤖 텔레그램 명령어 핸들러 (수정 완료: 10개 표시 구분)
 # ==========================================
 async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     news_list = fetch_top_news()
@@ -313,11 +316,18 @@ async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("뉴스를 가져오는 데 실패했습니다.")
         return
 
-    msg = "🔥 <b>오늘의 핫이슈 (도파민 충전용):</b>\n\n"
+    msg = "🔥 <b>오늘의 이슈 & 재밌는 소식 TOP 10:</b>\n\n"
+    msg += "<b>[🔥 메인 핫이슈]</b>\n"
+    
     keyboard = []
     for i, item in enumerate(news_list):
         NEWS_CACHE[str(i)] = item
-        msg += f"<b>{i+1}.</b> [{html.escape(item['source'])}] {html.escape(item['title'])}\n\n"
+        
+        # 6번째 뉴스부터는 구분선 표시
+        if i == 5:
+            msg += "\n<b>[😂 웃기고 재밌는 소식 / 정보]</b>\n"
+            
+        msg += f"<b>{i+1}.</b> [{html.escape(item['source'])}] {html.escape(item['title'])}\n"
         keyboard.append([InlineKeyboardButton(f"{i+1}번 뉴스로 만들기 🚀", callback_data=str(i))])
 
     await update.message.reply_text(msg, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
