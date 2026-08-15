@@ -37,9 +37,9 @@ class HealthCheckHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b"Bot is running successfully!")
-    # Render 로그를 깔끔하게 유지하기 위해 로그 출력 무음 처리
+
     def log_message(self, format, *args):
-        pass
+        pass  # 로그 정리를 위한 무음 처리
 
 def run_health_check_server():
     port = int(os.environ.get("PORT", 8080))
@@ -73,13 +73,14 @@ POLLINATIONS_API_KEY = "sk_506koBMl8d1CHAq995xEn40hQTJzfIpe"
 MY_INSTAGRAM_ID = "_dear.news"
 
 # ==========================================
-# 🧠 Gemini 설정
+# 🧠 Gemini 설정 (최신 지원 모델 반영)
 # ==========================================
 genai.configure(api_key=GEMINI_API_KEY)
 
 def safe_generate_content(prompt, max_retries=3, wait_sec=3):
     last_error = None
-    candidate_models = ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro", "gemini-pro"]
+    # 지원 종료된 구형 gemini-pro 제외, 최신 지원 모델로 구성
+    candidate_models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
     
     for model_name in candidate_models:
         try:
@@ -352,7 +353,7 @@ def main():
     # 2. 한글 폰트 다운로드
     download_korean_font()
 
-    # 3. 봇 무한 재시작 루프 (Conflict 에러 완벽 방어)
+    # 3. 봇 무한 재시작 루프 (Conflict 에러 방어)
     while True:
         try:
             print("🤖 봇 연결을 시도합니다...")
@@ -363,17 +364,15 @@ def main():
             app.add_handler(CallbackQueryHandler(button_click))
 
             print("✅ 봇이 정상적으로 시작되었습니다. 텔레그램에서 명령어를 입력하세요.")
-            # 봇 가동! 에러가 나면 아래의 except 구문으로 떨어짐
             app.run_polling(drop_pending_updates=True, close_loop=False)
-            break  # 의도적으로 봇을 껐을 때만 루프 탈출
+            break
             
         except telegram.error.Conflict:
-            print("⚠️ [충돌 감지] 코랩이나 이전 서버에서 봇이 아직 켜져 있습니다.")
-            print("⏳ 10초 대기 후 자동으로 다시 연결을 시도합니다... (서버는 죽지 않습니다)")
-            time.sleep(10) # 10초 대기 후 while 루프 처음으로 돌아가 재연결 시도
+            print("⚠️ [충돌 감지] 이전 서버 연결이 남아있습니다. 10초 대기 후 재연결을 시도합니다...")
+            time.sleep(10)
             
         except Exception as e:
-            print(f"⚠️ [알 수 없는 에러 발생] {e}")
+            print(f"⚠️ [에러 발생] {e}")
             print("⏳ 10초 대기 후 재시작합니다...")
             time.sleep(10)
 
