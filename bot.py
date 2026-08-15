@@ -30,7 +30,7 @@ import nest_asyncio
 nest_asyncio.apply()
 
 # ==========================================
-# 🌐 1. Render 웹서비스 헬스체크 서버 (서버 꺼짐 방지)
+# 🌐 1. Render 웹서비스 헬스체크 서버
 # ==========================================
 class HealthCheckHandler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -48,7 +48,7 @@ def run_health_check_server():
     server.serve_forever()
 
 # ==========================================
-# 🔤 2. 한글 폰트 자동 다운로드 (Render 한글 깨짐 방지)
+# 🔤 2. 한글 폰트 자동 다운로드
 # ==========================================
 FONT_PATH = "NanumGothicBold.ttf"
 
@@ -73,7 +73,7 @@ POLLINATIONS_API_KEY = "sk_506koBMl8d1CHAq995xEn40hQTJzfIpe"
 MY_INSTAGRAM_ID = "_dear.news"
 
 # ==========================================
-# 🧠 Gemini 설정 (실시간 유효 모델 자동 감지)
+# 🧠 Gemini 설정 (실시간 모델 감지)
 # ==========================================
 genai.configure(api_key=GEMINI_API_KEY)
 
@@ -81,12 +81,10 @@ def safe_generate_content(prompt, max_retries=3, wait_sec=3):
     last_error = None
     candidate_models = []
     
-    # 구글 API 서버에서 현재 사용 가능한 모델 목록을 실시간 조회
     try:
         for m in genai.list_models():
             if 'generateContent' in m.supported_generation_methods:
                 candidate_models.append(m.name)
-        # 처리 속도가 빠른 flash 계열 모델을 우선순위 배치
         candidate_models.sort(key=lambda name: 0 if 'flash' in name else 1)
     except Exception as e:
         candidate_models = ["models/gemini-2.5-flash", "models/gemini-2.0-flash", "models/gemini-1.5-flash-latest"]
@@ -158,7 +156,7 @@ def scrape_custom_link(url):
         return None
 
 # ==========================================
-# 🧠 AI 기획 프롬프트
+# 🧠 AI 기획 프롬프트 (인물 실사 강조)
 # ==========================================
 def process_news_with_ai(news_item):
     news_title = news_item["title"]
@@ -172,22 +170,22 @@ def process_news_with_ai(news_item):
 출처: {news_source}
 
 [작업 지시사항]
-1. 톤앤매너: 절대 없는 사실을 지어내지 마라. 하지만 팩트 기반 안에서 사람들이 갑론을박을 펼치고 댓글을 달 수밖에 없도록 자극적이고 도파민 터지는 문구를 사용해라. (특히 성별 이슈, 재판, 사고 등의 경우 논쟁거리를 던져라).
+1. 톤앤매너: 절대 없는 사실을 지어내지 마라. 하지만 팩트 기반 안에서 사람들이 갑론을박을 펼치고 댓글을 달 수밖에 없도록 자극적이고 도파민 터지는 문구를 사용해라.
 2. 텍스트 포맷 (매우 중요): 
    - 이모티콘(이모지)은 전체 글에서 딱 1~2개만 제한적으로 사용해라.
-   - 글씨를 굵게 만드는 ** 기호나, 글씨를 키우는 # 기호 등 마크다운(Markdown) 기호는 절대 쓰지 마라. 순수 텍스트로만 써라.
-   - 해시태그는 맨 마지막에 정확히 5개만 작성해라. (첫 번째는 무조건 #뉴스 이며, 나머지 4개는 기사 핵심 키워드)
-3. 사진 기획:
-   - 특정 유명인/장소가 핵심이면 사진방식을 '실사검색'으로 해라.
-   - 일반 사건(사고, 재판, 익명 이슈)이면 'AI생성'으로 해라. AI 프롬프트는 잔인한 묘사를 피하되, CCTV, 스마트폰 직찍 느낌의 극사실주의 영어 프롬프트를 짜라.
+   - 글씨를 굵게 만드는 ** 기호나, 글씨를 키우는 # 기호 등 마크다운(Markdown) 기호는 절대 쓰지 마라.
+   - 해시태그는 맨 마지막에 정확히 5개만 작성해라. (#뉴스 포함)
+3. 사진 기획 (매우 중요!!):
+   - 기사가 '특정 인물(정치인, 연예인, 유명인 등)'에 관한 이야기라면 무조건 사진방식을 '실사검색'으로 해라. 검색키워드는 '정확한 실명'으로 작성해라.
+   - 인물이 아닌 일반 사건(사고, 익명 재판 등)이면 'AI생성'으로 해라. AI 프롬프트는 AI 느낌이 전혀 나지 않도록 CCTV 캡처나 스마트폰 직찍 느낌의 극사실주의(Hyper-realistic) 영어 묘사로 작성해라.
 
 아래 형식에 맞춰 정확히 작성해라:
 
 사진방식: [실사검색 또는 AI생성]
-검색키워드: [실사검색일 경우 구글에서 검색할 명사 / AI생성이면 '없음']
+검색키워드: [실사검색일 경우 구글에서 검색할 인물 이름 명사 / AI생성이면 '없음']
 이미지프롬프트: [AI생성일 경우 폰카, CCTV 느낌의 극사실주의 영어 묘사 / 실사검색이면 '없음']
 카테고리: [이슈집중 / 화제집중 / 논란의중심 중 1]
-제목: [카드뉴스 표지용 - 어그로 끌리는 도파민 폭발 자극적 제목 15~25자]
+제목: [카드뉴스 표지용 - 어그로 끌리는 자극적 제목 15~25자]
 [인스타본문]
 🚨 {news_title}
 
@@ -217,7 +215,7 @@ def process_news_with_ai(news_item):
     return data
 
 # ==========================================
-# 🖼️ 이미지 처리
+# 🖼️ 이미지 처리 (AI 극사실주의 프롬프트 강화)
 # ==========================================
 def get_real_person_image(keyword):
     try:
@@ -234,7 +232,8 @@ def get_real_person_image(keyword):
 
 def get_ai_image(prompt_text):
     clean_prompt = prompt_text.replace("\n", " ").strip()
-    realism_prompt = "amateur photography, shot on smartphone, unedited raw photo, mundane reality, completely realistic, no blood, no gore --nologo"
+    # AI 티를 없애기 위해 CCTV, 폰카 직찍, 화질 저하 느낌 등을 강조하는 프롬프트 삽입
+    realism_prompt = "hyper-realistic, cctv camera footage, amateur smartphone candid photo, unedited, realistic texture, natural lighting, poorly lit, absolutely no ai generated look, indistinguishable from reality, completely realistic --nologo"
     final_prompt = f"{clean_prompt}, {realism_prompt}"[:350]
     
     encoded_prompt = urllib.parse.quote(final_prompt)
@@ -248,7 +247,7 @@ def get_ai_image(prompt_text):
     return Image.new("RGB", (1080, 1350), (45, 45, 45))
 
 # ==========================================
-# 🎨 카드뉴스 디자인
+# 🎨 카드뉴스 디자인 (인스타 아이디 위치 변경)
 # ==========================================
 def wrap_korean_text(text, max_chars_per_line):
     lines, current_line = [], ""
@@ -272,8 +271,10 @@ def generate_single_card(ai_data):
     bg = img.resize((1080, 1350))
     gradient = Image.new('RGBA', (1080, 1350), (0,0,0,0))
     draw_grad = ImageDraw.Draw(gradient)
-    for i in range(600, 1350):
-        alpha = int(255 * ((i - 600) / 750))
+    
+    # 그라데이션 범위를 조금 더 위부터 시작하여 제목과 아이디가 잘 보이게 함
+    for i in range(500, 1350):
+        alpha = int(255 * ((i - 500) / 850))
         draw_grad.line([(0, i), (1080, i)], fill=(0, 0, 0, alpha))
     bg.paste(gradient, mask=gradient)
 
@@ -288,10 +289,16 @@ def generate_single_card(ai_data):
     title_text = ai_data.get("제목", "충격적인 소식")
     wrapped_title = wrap_korean_text(title_text, max_chars_per_line=11)
 
-    d.rectangle([65, 800, 65 + len(category)*45 + 30, 870], fill=(220, 38, 38))
-    d.text((80, 810), category, fill=(255,255,255), font=font_cat)
-    d.text((70, 900), wrapped_title, fill=(255,255,255), font=font_title, spacing=25)
-    d.text((70, 1220), f"@{MY_INSTAGRAM_ID}", fill=(180, 180, 180), font=font_cat)
+    # 위치 수정: 인스타 아이디 -> 카테고리 태그 -> 제목 순서로 위에서 아래로 배치
+    # 1. 인스타 아이디 (제목 위 배치)
+    d.text((70, 780), f"@{MY_INSTAGRAM_ID}", fill=(200, 200, 200), font=font_cat)
+    
+    # 2. 카테고리 태그 (빨간 박스)
+    d.rectangle([65, 840, 65 + len(category)*45 + 30, 910], fill=(220, 38, 38))
+    d.text((80, 850), category, fill=(255,255,255), font=font_cat)
+    
+    # 3. 메인 제목
+    d.text((70, 940), wrapped_title, fill=(255,255,255), font=font_title, spacing=25)
 
     file_path = "card_final.png"
     bg.save(file_path)
