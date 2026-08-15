@@ -228,32 +228,27 @@ def process_news_with_ai(news_item):
 # ==========================================
 # 🖼️ 이미지 처리 (AI 극사실주의 프롬프트 강화)
 # ==========================================
-def get_real_person_image(keyword):
-    try:
-        results = DDGS().images(keyword, max_results=5)
-        for res in results:
-            img_url = res.get('image')
-            try:
-                response = requests.get(img_url, timeout=5)
-                if response.status_code == 200:
-                    return Image.open(io.BytesIO(response.content)).convert("RGB")
-            except: continue
-    except: pass
-    return None
-
 def get_ai_image(prompt_text):
     clean_prompt = prompt_text.replace("\n", " ").strip()
-    realism_prompt = "hyper-realistic, cctv camera footage, amateur smartphone candid photo, unedited, realistic texture, natural lighting, poorly lit, absolutely no ai generated look, indistinguishable from reality, completely realistic --nologo"
-    final_prompt = f"{clean_prompt}, {realism_prompt}"[:350]
+    
+    # 퀄리티 최대치 + AI 티 안나게 하는 극사실주의 마법 프롬프트
+    realism_prompt = "raw candid photo, 8k resolution, ultra-detailed, hyperrealistic photograph, shot on DSLR or high-end smartphone, unedited, natural lighting, realistic skin texture, micro-details, absolutely no AI generated look, indistinguishable from reality, completely realistic, documentary photography"
+    
+    # 프롬프트가 짤리지 않도록 길이를 500자까지 넉넉하게 허용
+    final_prompt = f"{clean_prompt}, {realism_prompt}"[:500]
     
     encoded_prompt = urllib.parse.quote(final_prompt)
-    url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1080&height=1350&nologo=true"
+    
+    # 최고 퀄리티 실사 모델(flux) 적용 및 고해상도 세팅
+    url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1080&height=1350&nologo=true&model=flux"
     
     try:
-        res = requests.get(url, timeout=30)
+        # 고퀄리티 이미지를 뽑느라 시간이 오래 걸릴 수 있으므로 대기 시간을 30초 -> 120초로 대폭 늘림
+        res = requests.get(url, timeout=120)
         if res.status_code == 200:
             return Image.open(io.BytesIO(res.content)).convert("RGB")
     except: pass
+    
     return Image.new("RGB", (1080, 1350), (45, 45, 45))
 
 # ==========================================
