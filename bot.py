@@ -67,7 +67,7 @@ def download_korean_font():
 # ==========================================
 # ⚙️ 3. API 및 계정 설정
 # ==========================================
-TELEGRAM_BOT_TOKEN = "8903741784:AAEoRpRjdb7WfbyEQsPCGf7dSWCy0T4StJ4"
+TELEGRAM_BOT_TOKEN = "8903741784:AAGAZMaWkOjJMdk10RRvD8eHyXuPkV6eU_O"
 GEMINI_API_KEY = "AQ.Ab8RN6LLV_QSnm0Oec1gnhtCoZedp-yQpBJGkXhjhk5bjlEc4w"
 POLLINATIONS_API_KEY = "sk_506koBMl8d1CHAq995xEn40hQTJzfIpe"
 MY_INSTAGRAM_ID = "_dear.news"
