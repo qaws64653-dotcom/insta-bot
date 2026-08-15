@@ -39,7 +39,7 @@ class HealthCheckHandler(BaseHTTPRequestHandler):
         self.wfile.write(b"Bot is running successfully!")
 
     def log_message(self, format, *args):
-        pass  # 로그 정리를 위한 무음 처리
+        pass
 
 def run_health_check_server():
     port = int(os.environ.get("PORT", 8080))
@@ -73,15 +73,24 @@ POLLINATIONS_API_KEY = "sk_506koBMl8d1CHAq995xEn40hQTJzfIpe"
 MY_INSTAGRAM_ID = "_dear.news"
 
 # ==========================================
-# 🧠 Gemini 설정 (최신 지원 모델 반영)
+# 🧠 Gemini 설정 (실시간 유효 모델 자동 감지)
 # ==========================================
 genai.configure(api_key=GEMINI_API_KEY)
 
 def safe_generate_content(prompt, max_retries=3, wait_sec=3):
     last_error = None
-    # 지원 종료된 구형 gemini-pro 제외, 최신 지원 모델로 구성
-    candidate_models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+    candidate_models = []
     
+    # 구글 API 서버에서 현재 사용 가능한 모델 목록을 실시간 조회
+    try:
+        for m in genai.list_models():
+            if 'generateContent' in m.supported_generation_methods:
+                candidate_models.append(m.name)
+        # 처리 속도가 빠른 flash 계열 모델을 우선순위 배치
+        candidate_models.sort(key=lambda name: 0 if 'flash' in name else 1)
+    except Exception as e:
+        candidate_models = ["models/gemini-2.5-flash", "models/gemini-2.0-flash", "models/gemini-1.5-flash-latest"]
+
     for model_name in candidate_models:
         try:
             model = genai.GenerativeModel(model_name)
@@ -93,12 +102,15 @@ def safe_generate_content(prompt, max_retries=3, wait_sec=3):
                         return clean_text
                 except Exception as e:
                     last_error = e
-                    if "404" in str(e).lower() or "not found" in str(e).lower(): break
+                    if "404" in str(e).lower() or "not found" in str(e).lower(): 
+                        break
                     if "429" in str(e).lower() or "quota" in str(e).lower():
                         time.sleep(wait_sec)
                         continue
                     break
-        except: continue
+        except: 
+            continue
+
     raise last_error if last_error else Exception("Gemini API 응답 생성 실패.")
 
 # ==========================================
@@ -347,13 +359,9 @@ async def process_and_send(update_or_query, selected_news):
 # 🚀 봇 실행 (에러 방어 및 무한 루프 적용)
 # ==========================================
 def main():
-    # 1. 백그라운드 웹서버 쓰레드 가동 (Render 강제 종료 방지용)
     threading.Thread(target=run_health_check_server, daemon=True).start()
-    
-    # 2. 한글 폰트 다운로드
     download_korean_font()
 
-    # 3. 봇 무한 재시작 루프 (Conflict 에러 방어)
     while True:
         try:
             print("🤖 봇 연결을 시도합니다...")
@@ -363,17 +371,16 @@ def main():
             app.add_handler(CommandHandler("newslink", newslink_command))
             app.add_handler(CallbackQueryHandler(button_click))
 
-            print("✅ 봇이 정상적으로 시작되었습니다. 텔레그램에서 명령어를 입력하세요.")
+            print("✅ 봇이 정상적으로 시작되었습니다.")
             app.run_polling(drop_pending_updates=True, close_loop=False)
             break
             
         except telegram.error.Conflict:
-            print("⚠️ [충돌 감지] 이전 서버 연결이 남아있습니다. 10초 대기 후 재연결을 시도합니다...")
+            print("⚠️ [충돌 감지] 이전 서버 연결 해제 대기 중...")
             time.sleep(10)
             
         except Exception as e:
             print(f"⚠️ [에러 발생] {e}")
-            print("⏳ 10초 대기 후 재시작합니다...")
             time.sleep(10)
 
 if __name__ == "__main__":
