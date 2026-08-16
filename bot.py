@@ -223,23 +223,42 @@ def process_news_with_ai(news_item):
     return data
 
 # ==========================================
-# 🖼️ 이미지 처리 (무조건 고화질 실사 검색만 수행)
+# 🖼️ 이미지 처리 (초강력 브라우저 위장 & 예비 검색 도입)
 # ==========================================
 def get_real_image(keyword):
-    try:
-        # 고화질 사진이 우선 검색되도록 키워드 조정
-        search_query = f"{keyword} 고화질" if not any(c.isascii() for c in keyword) else keyword
-        results = DDGS().images(search_query, max_results=5)
-        for res in results:
-            img_url = res.get('image')
-            try:
-                # 사진 다운로드 시간 넉넉히 줌
-                response = requests.get(img_url, timeout=10)
-                if response.status_code == 200:
-                    return Image.open(io.BytesIO(response.content)).convert("RGB")
-            except: continue
-    except: pass
-    return None
+    # 크롬 브라우저로 위장하여 사진 서버 차단을 뚫습니다.
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36"
+    }
+    
+    # 봇이 추출한 키워드 + 든든한 예비 키워드들 (절대 회색화면 안나오게)
+    keywords_to_try = [
+        f"{keyword} 고화질" if not any(c.isascii() for c in keyword) else keyword,
+        keyword,
+        "뉴스 속보 현장",
+        "폴리스라인 경찰차",
+        "한국 뉴스 보도"
+    ]
+    
+    for kw in keywords_to_try:
+        try:
+            results = DDGS().images(kw, max_results=7)
+            for res in results:
+                img_url = res.get('image')
+                if not img_url: 
+                    continue
+                try:
+                    # 사진 다운로드 요청
+                    response = requests.get(img_url, headers=headers, timeout=7)
+                    if response.status_code == 200:
+                        return Image.open(io.BytesIO(response.content)).convert("RGB")
+                except:
+                    continue
+        except:
+            continue
+            
+    # 정~~말 최악의 경우에도 뻗지 않게 기본 회색 반환 (하지만 위 예비 키워드 덕에 이럴 확률은 거의 0%입니다)
+    return Image.new("RGB", (1080, 1350), (45, 45, 45))
 
 # ==========================================
 # 🎨 카드뉴스 디자인 (IMG_9445.jpg 스타일 하단 그라데이션)
@@ -256,15 +275,8 @@ def wrap_korean_text(text, max_chars_per_line):
     return "\n".join(lines)
 
 def generate_single_card(ai_data):
-    # 무조건 실사 이미지만 가져옵니다 (AI 로직 완전 배제)
     keyword = ai_data.get("검색키워드", "뉴스 보도")
     img = get_real_image(keyword)
-    
-    # 만약 아주 특이한 키워드라 사진을 못 찾으면 든든한 예비 보도사진 키워드로 다시 찾음
-    if img is None:
-        img = get_real_image("속보 텍스처")
-    if img is None:
-        img = Image.new("RGB", (1080, 1350), (45, 45, 45))
 
     bg = img.resize((1080, 1350))
     gradient = Image.new('RGBA', (1080, 1350), (0,0,0,0))
