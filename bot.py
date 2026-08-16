@@ -112,18 +112,16 @@ def safe_generate_content(prompt, max_retries=3, wait_sec=3):
     raise last_error if last_error else Exception("Gemini API 응답 생성 실패.")
 
 # ==========================================
-# 📰 뉴스 수집 및 링크 크롤링 (수정 완료: 총 10개)
+# 📰 뉴스 수집 및 링크 크롤링 (총 10개)
 # ==========================================
 NEWS_CACHE = {}
 
 def fetch_top_news():
-    # 1. 기존 주제 (메인 이슈 5개)
     main_urls = [
         "https://news.google.com/rss/search?q=%EC%84%B1%EA%B0%88%EB%93%B1+OR+%EC%A0%A0%EB%8D%94+OR+%EB%85%BC%EB%9E%80+OR+%EC%82%AC%EA%B3%A0+OR+%EC%9E%AC%ED%8C%90+OR+%EC%B6%A9%EA%B2%A9&hl=ko&gl=KR&ceid=KR:ko",
         "https://news.google.com/rss/headlines/section/topic/NATION?hl=ko&gl=KR&ceid=KR:ko"
     ]
     
-    # 2. 웃기거나 재밌는 뉴스/정보 (5개)
     fun_urls = [
         "https://news.google.com/rss/search?q=%EC%9B%83%EA%B8%B4+OR+%ED%99%A9%EB%8B%B9+OR+%ED%95%B4%EC%99%B8%ED%86%A0%ED%94%BD+OR+%EC%9D%B4%EC%83%89+OR+%ED%99%94%EC%A0%9C&hl=ko&gl=KR&ceid=KR:ko"
     ]
@@ -167,7 +165,7 @@ def scrape_custom_link(url):
         return None
 
 # ==========================================
-# 🧠 AI 기획 프롬프트 (인물 실사 강조)
+# 🧠 AI 기획 프롬프트 (인물/장소 실사 강화)
 # ==========================================
 def process_news_with_ai(news_item):
     news_title = news_item["title"]
@@ -187,13 +185,13 @@ def process_news_with_ai(news_item):
    - 글씨를 굵게 만드는 ** 기호나, 글씨를 키우는 # 기호 등 마크다운(Markdown) 기호는 절대 쓰지 마라.
    - 해시태그는 맨 마지막에 정확히 5개만 작성해라. (#뉴스 포함)
 3. 사진 기획 (매우 중요!!):
-   - 기사가 '특정 인물(정치인, 연예인, 유명인 등)'에 관한 이야기라면 무조건 사진방식을 '실사검색'으로 해라. 검색키워드는 '정확한 실명'으로 작성해라.
-   - 인물이 아닌 일반 사건(사고, 익명 재판 등)이면 'AI생성'으로 해라. AI 프롬프트는 AI 느낌이 전혀 나지 않도록 CCTV 캡처나 스마트폰 직찍 느낌의 극사실주의(Hyper-realistic) 영어 묘사로 작성해라.
+   - 기사가 '특정 인물(정치인, 연예인 등)' 또는 '특정 장소(지역명, 국가명, 랜드마크, 건물명 등)'에 관한 이야기라면 무조건 사진방식을 '실사검색'으로 해라. 검색키워드는 '정확한 인물 실명' 또는 '정확한 장소명'으로 작성해라. (예: 한동훈, 에펠탑, 강남역 등)
+   - 특정 인물이나 장소가 없는 일반 사건(추상적 개념, 익명 재판 등)일 때만 예외적으로 'AI생성'으로 해라. AI 프롬프트는 AI 느낌이 전혀 나지 않도록 CCTV 캡처나 스마트폰 직찍 느낌의 극사실주의 영어 묘사로 작성해라.
 
 아래 형식에 맞춰 정확히 작성해라:
 
 사진방식: [실사검색 또는 AI생성]
-검색키워드: [실사검색일 경우 구글에서 검색할 인물 이름 명사 / AI생성이면 '없음']
+검색키워드: [실사검색일 경우 구글에서 검색할 인물/장소명 / AI생성이면 '없음']
 이미지프롬프트: [AI생성일 경우 폰카, CCTV 느낌의 극사실주의 영어 묘사 / 실사검색이면 '없음']
 카테고리: [이슈집중 / 화제집중 / 논란의중심 중 1]
 제목: [카드뉴스 표지용 - 어그로 끌리는 자극적 제목 15~25자]
@@ -226,29 +224,36 @@ def process_news_with_ai(news_item):
     return data
 
 # ==========================================
-# 🖼️ 이미지 처리 (AI 극사실주의 프롬프트 강화)
+# 🖼️ 이미지 처리 (실사 검색 및 AI 초고화질)
 # ==========================================
+def get_real_image(keyword):
+    # 인물 및 장소 실사 사진 검색 복구 완료
+    try:
+        results = DDGS().images(keyword, max_results=5)
+        for res in results:
+            img_url = res.get('image')
+            try:
+                response = requests.get(img_url, timeout=5)
+                if response.status_code == 200:
+                    return Image.open(io.BytesIO(response.content)).convert("RGB")
+            except: continue
+    except: pass
+    return None
+
 def get_ai_image(prompt_text):
+    # 최고 퀄리티 실사 AI 이미지 생성 적용 완료
     clean_prompt = prompt_text.replace("\n", " ").strip()
-    
-    # 퀄리티 최대치 + AI 티 안나게 하는 극사실주의 마법 프롬프트
     realism_prompt = "raw candid photo, 8k resolution, ultra-detailed, hyperrealistic photograph, shot on DSLR or high-end smartphone, unedited, natural lighting, realistic skin texture, micro-details, absolutely no AI generated look, indistinguishable from reality, completely realistic, documentary photography"
-    
-    # 프롬프트가 짤리지 않도록 길이를 500자까지 넉넉하게 허용
     final_prompt = f"{clean_prompt}, {realism_prompt}"[:500]
     
     encoded_prompt = urllib.parse.quote(final_prompt)
-    
-    # 최고 퀄리티 실사 모델(flux) 적용 및 고해상도 세팅
     url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1080&height=1350&nologo=true&model=flux"
     
     try:
-        # 고퀄리티 이미지를 뽑느라 시간이 오래 걸릴 수 있으므로 대기 시간을 30초 -> 120초로 대폭 늘림
         res = requests.get(url, timeout=120)
         if res.status_code == 200:
             return Image.open(io.BytesIO(res.content)).convert("RGB")
     except: pass
-    
     return Image.new("RGB", (1080, 1350), (45, 45, 45))
 
 # ==========================================
@@ -267,8 +272,9 @@ def wrap_korean_text(text, max_chars_per_line):
 
 def generate_single_card(ai_data):
     img = None
+    # 실사 검색일 경우 get_real_image 함수 호출 (수정 완료)
     if "실사" in ai_data.get("사진방식", "") and ai_data.get("검색키워드") and ai_data.get("검색키워드") != "없음":
-        img = get_real_person_image(ai_data["검색키워드"])
+        img = get_real_image(ai_data["검색키워드"])
     
     if img is None:
         img = get_ai_image(ai_data.get("이미지프롬프트", "candid photo of everyday life"))
@@ -303,7 +309,7 @@ def generate_single_card(ai_data):
     return file_path
 
 # ==========================================
-# 🤖 텔레그램 명령어 핸들러 (수정 완료: 10개 표시 구분)
+# 🤖 텔레그램 명령어 핸들러 (에러 핸들러 포함)
 # ==========================================
 async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     news_list = fetch_top_news()
@@ -318,7 +324,6 @@ async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     for i, item in enumerate(news_list):
         NEWS_CACHE[str(i)] = item
         
-        # 6번째 뉴스부터는 구분선 표시
         if i == 5:
             msg += "\n<b>[😂 웃기고 재밌는 소식 / 정보]</b>\n"
             
@@ -370,6 +375,12 @@ async def process_and_send(update_or_query, selected_news):
 # ==========================================
 # 🚀 봇 실행 (에러 방어 및 무한 루프 적용)
 # ==========================================
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if isinstance(context.error, telegram.error.Conflict):
+        print("⚠️ [충돌 감지] 다른 인스턴스에서 봇이 실행 중입니다. 대기합니다...")
+    else:
+        print(f"⚠️ [내부 에러 발생]: {context.error}")
+
 def main():
     threading.Thread(target=run_health_check_server, daemon=True).start()
     download_korean_font()
@@ -382,17 +393,18 @@ def main():
             app.add_handler(CommandHandler("news", news_command))
             app.add_handler(CommandHandler("newslink", newslink_command))
             app.add_handler(CallbackQueryHandler(button_click))
+            app.add_error_handler(error_handler)
 
             print("✅ 봇이 정상적으로 시작되었습니다.")
-            app.run_polling(drop_pending_updates=True, close_loop=False)
+            app.run_polling(drop_pending_updates=True, close_loop=False, poll_interval=1.0)
             break
             
         except telegram.error.Conflict:
-            print("⚠️ [충돌 감지] 이전 서버 연결 해제 대기 중...")
+            print("⚠️ [충돌 감지(Main 루프)] 이전 서버 연결 해제 대기 중...")
             time.sleep(10)
             
         except Exception as e:
-            print(f"⚠️ [에러 발생] {e}")
+            print(f"⚠️ [에러 발생(Main 루프)] {e}")
             time.sleep(10)
 
 if __name__ == "__main__":
