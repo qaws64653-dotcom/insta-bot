@@ -69,7 +69,6 @@ def download_korean_font():
 # ==========================================
 TELEGRAM_BOT_TOKEN = "8903741784:AAGAZMaWkOjJMdk10RRvD8eHyXuPkV6eU_0"
 GEMINI_API_KEY = "AQ.Ab8RN6LLV_QSnm0Oec1gnhtCoZedp-yQpBJGkXhjhk5bjlEc4w"
-POLLINATIONS_API_KEY = "sk_506koBMl8d1CHAq995xEn40hQTJzfIpe"
 MY_INSTAGRAM_ID = "_dear.news"
 
 # ==========================================
@@ -165,7 +164,7 @@ def scrape_custom_link(url):
         return None
 
 # ==========================================
-# 🧠 AI 기획 프롬프트 (인물/장소 실사 강화)
+# 🧠 AI 기획 프롬프트 (오직 '실사 검색 키워드'만 추출하도록 개조)
 # ==========================================
 def process_news_with_ai(news_item):
     news_title = news_item["title"]
@@ -184,15 +183,15 @@ def process_news_with_ai(news_item):
    - 이모티콘(이모지)은 전체 글에서 딱 1~2개만 제한적으로 사용해라.
    - 글씨를 굵게 만드는 ** 기호나, 글씨를 키우는 # 기호 등 마크다운(Markdown) 기호는 절대 쓰지 마라.
    - 해시태그는 맨 마지막에 정확히 5개만 작성해라. (#뉴스 포함)
-3. 사진 기획 (매우 중요!!):
-   - 기사가 '특정 인물(정치인, 연예인 등)' 또는 '특정 장소(지역명, 국가명, 랜드마크, 건물명 등)'에 관한 이야기라면 무조건 사진방식을 '실사검색'으로 해라. 검색키워드는 '정확한 인물 실명' 또는 '정확한 장소명'으로 작성해라. (예: 한동훈, 에펠탑, 강남역 등)
-   - 특정 인물이나 장소가 없는 일반 사건(추상적 개념, 익명 재판 등)일 때만 예외적으로 'AI생성'으로 해라. AI 프롬프트는 AI 느낌이 전혀 나지 않도록 CCTV 캡처나 스마트폰 직찍 느낌의 극사실주의 영어 묘사로 작성해라.
+3. 사진 기획 (매우 중요!! AI 사진은 절대 금지, 무조건 100% 실제 사진 검색):
+   - 실제 뉴스 보도에 쓰일 법한 리얼한 사진을 찾기 위한 '검색 키워드'를 뽑아라.
+   - 기사가 '특정 유명 인물(예: 메시, 한동훈)'이나 '유명 장소'에 관한 내용이라면 그 '정확한 이름'을 키워드로 써라.
+   - 무명인의 사건(예: 일반인 살인사건, 횡령, 재판 등)이라면, 사건의 분위기를 보여주는 보도용 상징물(예: 폴리스라인, 수갑, 구급차, 법정, 경찰차 등)을 키워드로 써라.
+   - 검색이 잘 되도록 명사 위주로 1~2단어로 짧게 적어라.
 
 아래 형식에 맞춰 정확히 작성해라:
 
-사진방식: [실사검색 또는 AI생성]
-검색키워드: [실사검색일 경우 구글에서 검색할 인물/장소명 / AI생성이면 '없음']
-이미지프롬프트: [AI생성일 경우 폰카, CCTV 느낌의 극사실주의 영어 묘사 / 실사검색이면 '없음']
+검색키워드: [위 규칙에 따라 뽑은 실제 사진 검색용 명사 키워드]
 카테고리: [이슈집중 / 화제집중 / 논란의중심 중 1]
 제목: [카드뉴스 표지용 - 어그로 끌리는 자극적 제목 15~25자]
 [인스타본문]
@@ -224,40 +223,26 @@ def process_news_with_ai(news_item):
     return data
 
 # ==========================================
-# 🖼️ 이미지 처리 (실사 검색 및 AI 초고화질)
+# 🖼️ 이미지 처리 (무조건 고화질 실사 검색만 수행)
 # ==========================================
 def get_real_image(keyword):
-    # 인물 및 장소 실사 사진 검색 복구 완료
     try:
-        results = DDGS().images(keyword, max_results=5)
+        # 고화질 사진이 우선 검색되도록 키워드 조정
+        search_query = f"{keyword} 고화질" if not any(c.isascii() for c in keyword) else keyword
+        results = DDGS().images(search_query, max_results=5)
         for res in results:
             img_url = res.get('image')
             try:
-                response = requests.get(img_url, timeout=5)
+                # 사진 다운로드 시간 넉넉히 줌
+                response = requests.get(img_url, timeout=10)
                 if response.status_code == 200:
                     return Image.open(io.BytesIO(response.content)).convert("RGB")
             except: continue
     except: pass
     return None
 
-def get_ai_image(prompt_text):
-    # 최고 퀄리티 실사 AI 이미지 생성 적용 완료
-    clean_prompt = prompt_text.replace("\n", " ").strip()
-    realism_prompt = "raw candid photo, 8k resolution, ultra-detailed, hyperrealistic photograph, shot on DSLR or high-end smartphone, unedited, natural lighting, realistic skin texture, micro-details, absolutely no AI generated look, indistinguishable from reality, completely realistic, documentary photography"
-    final_prompt = f"{clean_prompt}, {realism_prompt}"[:500]
-    
-    encoded_prompt = urllib.parse.quote(final_prompt)
-    url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1080&height=1350&nologo=true&model=flux"
-    
-    try:
-        res = requests.get(url, timeout=120)
-        if res.status_code == 200:
-            return Image.open(io.BytesIO(res.content)).convert("RGB")
-    except: pass
-    return Image.new("RGB", (1080, 1350), (45, 45, 45))
-
 # ==========================================
-# 🎨 카드뉴스 디자인 (인스타 아이디 위치 변경)
+# 🎨 카드뉴스 디자인 (IMG_9445.jpg 스타일 하단 그라데이션)
 # ==========================================
 def wrap_korean_text(text, max_chars_per_line):
     lines, current_line = [], ""
@@ -271,20 +256,26 @@ def wrap_korean_text(text, max_chars_per_line):
     return "\n".join(lines)
 
 def generate_single_card(ai_data):
-    img = None
-    # 실사 검색일 경우 get_real_image 함수 호출 (수정 완료)
-    if "실사" in ai_data.get("사진방식", "") and ai_data.get("검색키워드") and ai_data.get("검색키워드") != "없음":
-        img = get_real_image(ai_data["검색키워드"])
+    # 무조건 실사 이미지만 가져옵니다 (AI 로직 완전 배제)
+    keyword = ai_data.get("검색키워드", "뉴스 보도")
+    img = get_real_image(keyword)
     
+    # 만약 아주 특이한 키워드라 사진을 못 찾으면 든든한 예비 보도사진 키워드로 다시 찾음
     if img is None:
-        img = get_ai_image(ai_data.get("이미지프롬프트", "candid photo of everyday life"))
+        img = get_real_image("속보 텍스처")
+    if img is None:
+        img = Image.new("RGB", (1080, 1350), (45, 45, 45))
 
     bg = img.resize((1080, 1350))
     gradient = Image.new('RGBA', (1080, 1350), (0,0,0,0))
     draw_grad = ImageDraw.Draw(gradient)
     
-    for i in range(500, 1350):
-        alpha = int(255 * ((i - 500) / 850))
+    # ⭐️ 사용자가 원한 [IMG_9445.jpg] 느낌의 완벽한 하단 그라데이션
+    # 사진의 상단 60% 이상은 완전 투명하게 원본 유지, 하단 750px부터 자연스럽고 빠르게 어두워짐
+    for i in range(750, 1350):
+        ratio = (i - 750) / 600
+        # 자연스러운 스무딩을 위해 1.5제곱 처리 (아래로 갈수록 확 까매지게)
+        alpha = int(255 * (ratio ** 1.5))
         draw_grad.line([(0, i), (1080, i)], fill=(0, 0, 0, alpha))
     bg.paste(gradient, mask=gradient)
 
@@ -299,6 +290,7 @@ def generate_single_card(ai_data):
     title_text = ai_data.get("제목", "충격적인 소식")
     wrapped_title = wrap_korean_text(title_text, max_chars_per_line=11)
 
+    # 텍스트 배치 (글씨가 그라데이션의 진한 부분에 찰떡같이 들어가도록 높이 조정됨)
     d.text((70, 780), f"@{MY_INSTAGRAM_ID}", fill=(200, 200, 200), font=font_cat)
     d.rectangle([65, 840, 65 + len(category)*45 + 30, 910], fill=(220, 38, 38))
     d.text((80, 850), category, fill=(255,255,255), font=font_cat)
