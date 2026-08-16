@@ -164,7 +164,7 @@ def scrape_custom_link(url):
         return None
 
 # ==========================================
-# 🧠 AI 기획 프롬프트 (오직 '실사 검색 키워드'만 추출하도록 개조)
+# 🧠 AI 기획 프롬프트
 # ==========================================
 def process_news_with_ai(news_item):
     news_title = news_item["title"]
@@ -223,41 +223,54 @@ def process_news_with_ai(news_item):
     return data
 
 # ==========================================
-# 🖼️ 이미지 처리 (초강력 브라우저 위장 & 예비 검색 도입)
+# 🖼️ 이미지 처리 (Render 서버 차단 회피용 Bing + DDG 이중 로직)
 # ==========================================
 def get_real_image(keyword):
-    # 크롬 브라우저로 위장하여 사진 서버 차단을 뚫습니다.
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8"
     }
     
-    # 봇이 추출한 키워드 + 든든한 예비 키워드들 (절대 회색화면 안나오게)
     keywords_to_try = [
         f"{keyword} 고화질" if not any(c.isascii() for c in keyword) else keyword,
         keyword,
         "뉴스 속보 현장",
-        "폴리스라인 경찰차",
-        "한국 뉴스 보도"
+        "한국 뉴스 속보"
     ]
     
     for kw in keywords_to_try:
+        # 1. Bing 이미지 크롤링 (Render 서버 차단 회피율이 가장 높음)
         try:
-            results = DDGS().images(kw, max_results=7)
+            bing_url = f"https://www.bing.com/images/search?q={urllib.parse.quote(kw)}"
+            bing_res = requests.get(bing_url, headers=headers, timeout=10)
+            
+            # HTML 안에서 이미지 URL만 쏙 빼내는 정규식
+            img_urls = re.findall(r'"murl":"(.*?)"', bing_res.text)
+            
+            for img_url in img_urls[:7]:
+                try:
+                    resp = requests.get(img_url, headers=headers, timeout=7)
+                    if resp.status_code == 200:
+                        return Image.open(io.BytesIO(resp.content)).convert("RGB")
+                except: continue
+        except Exception as e:
+            print(f"Bing 검색 에러: {e}")
+
+        # 2. DuckDuckGo (Bing 실패 시 2차 시도)
+        try:
+            results = DDGS().images(kw, max_results=5)
             for res in results:
                 img_url = res.get('image')
-                if not img_url: 
-                    continue
-                try:
-                    # 사진 다운로드 요청
-                    response = requests.get(img_url, headers=headers, timeout=7)
-                    if response.status_code == 200:
-                        return Image.open(io.BytesIO(response.content)).convert("RGB")
-                except:
-                    continue
+                if img_url:
+                    try:
+                        resp = requests.get(img_url, headers=headers, timeout=7)
+                        if resp.status_code == 200:
+                            return Image.open(io.BytesIO(resp.content)).convert("RGB")
+                    except: continue
         except:
-            continue
+            pass
             
-    # 정~~말 최악의 경우에도 뻗지 않게 기본 회색 반환 (하지만 위 예비 키워드 덕에 이럴 확률은 거의 0%입니다)
+    # 정말 모든 사이트에서 차단당했을 때의 최후 수단
     return Image.new("RGB", (1080, 1350), (45, 45, 45))
 
 # ==========================================
@@ -283,7 +296,6 @@ def generate_single_card(ai_data):
     draw_grad = ImageDraw.Draw(gradient)
     
     # ⭐️ 사용자가 원한 [IMG_9445.jpg] 느낌의 완벽한 하단 그라데이션
-    # 사진의 상단 60% 이상은 완전 투명하게 원본 유지, 하단 750px부터 자연스럽고 빠르게 어두워짐
     for i in range(750, 1350):
         ratio = (i - 750) / 600
         # 자연스러운 스무딩을 위해 1.5제곱 처리 (아래로 갈수록 확 까매지게)
@@ -302,7 +314,7 @@ def generate_single_card(ai_data):
     title_text = ai_data.get("제목", "충격적인 소식")
     wrapped_title = wrap_korean_text(title_text, max_chars_per_line=11)
 
-    # 텍스트 배치 (글씨가 그라데이션의 진한 부분에 찰떡같이 들어가도록 높이 조정됨)
+    # 텍스트 배치
     d.text((70, 780), f"@{MY_INSTAGRAM_ID}", fill=(200, 200, 200), font=font_cat)
     d.rectangle([65, 840, 65 + len(category)*45 + 30, 910], fill=(220, 38, 38))
     d.text((80, 850), category, fill=(255,255,255), font=font_cat)
@@ -313,7 +325,7 @@ def generate_single_card(ai_data):
     return file_path
 
 # ==========================================
-# 🤖 텔레그램 명령어 핸들러 (에러 핸들러 포함)
+# 🤖 텔레그램 명령어 핸들러
 # ==========================================
 async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     news_list = fetch_top_news()
@@ -377,7 +389,7 @@ async def process_and_send(update_or_query, selected_news):
         await message_target.reply_text(f"에러가 발생했습니다: {e}")
 
 # ==========================================
-# 🚀 봇 실행 (에러 방어 및 무한 루프 적용)
+# 🚀 봇 실행
 # ==========================================
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     if isinstance(context.error, telegram.error.Conflict):
