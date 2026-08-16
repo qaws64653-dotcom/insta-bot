@@ -183,15 +183,12 @@ def process_news_with_ai(news_item):
    - 이모티콘(이모지)은 전체 글에서 딱 1~2개만 제한적으로 사용해라.
    - 글씨를 굵게 만드는 ** 기호나, 글씨를 키우는 # 기호 등 마크다운(Markdown) 기호는 절대 쓰지 마라.
    - 해시태그는 맨 마지막에 정확히 5개만 작성해라. (#뉴스 포함)
-3. 사진 기획 (매우 중요!! AI 사진은 절대 금지, 무조건 100% 실제 사진 검색):
-   - 실제 뉴스 보도에 쓰일 법한 리얼한 사진을 찾기 위한 '검색 키워드'를 뽑아라.
-   - 기사가 '특정 유명 인물(예: 메시, 한동훈)'이나 '유명 장소'에 관한 내용이라면 그 '정확한 이름'을 키워드로 써라.
-   - 무명인의 사건(예: 일반인 살인사건, 횡령, 재판 등)이라면, 사건의 분위기를 보여주는 보도용 상징물(예: 폴리스라인, 수갑, 구급차, 법정, 경찰차 등)을 키워드로 써라.
-   - 검색이 잘 되도록 명사 위주로 1~2단어로 짧게 적어라.
+3. 사진 기획 (매우 중요!!):
+   - 실제 뉴스 보도에 쓰인 사진을 찾기 위한 '검색 키워드'를 작성해라. (예: 메시, 폴리스라인 등)
 
 아래 형식에 맞춰 정확히 작성해라:
 
-검색키워드: [위 규칙에 따라 뽑은 실제 사진 검색용 명사 키워드]
+검색키워드: [실제 사진 검색용 키워드]
 카테고리: [이슈집중 / 화제집중 / 논란의중심 중 1]
 제목: [카드뉴스 표지용 - 어그로 끌리는 자극적 제목 15~25자]
 [인스타본문]
@@ -223,55 +220,76 @@ def process_news_with_ai(news_item):
     return data
 
 # ==========================================
-# 🖼️ 이미지 처리 (Render 서버 차단 회피용 Bing + DDG 이중 로직)
+# 🖼️ 이미지 처리 (1순위 기사 원본 사진 추출 + 2순위 검색)
 # ==========================================
+def get_article_original_image(article_url):
+    """기사 링크에 직접 들어가서 언론사가 쓴 실제 원본 사진(og:image)을 훔쳐옵니다."""
+    if not article_url:
+        return None
+    try:
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
+        res = requests.get(article_url, headers=headers, timeout=8, allow_redirects=True)
+        if res.status_code == 200:
+            soup = BeautifulSoup(res.text, 'html.parser')
+            # 오픈그래프(og:image) 태그 찾기 (언론사 기사 대표 이미지)
+            meta = soup.find("meta", property="og:image") or soup.find("meta", attrs={"name": "og:image"})
+            if meta and meta.get("content"):
+                img_url = meta["content"]
+                if img_url.startswith("http"):
+                    img_res = requests.get(img_url, headers=headers, timeout=7)
+                    if img_res.status_code == 200:
+                        return Image.open(io.BytesIO(img_res.content)).convert("RGB")
+    except Exception as e:
+        print(f"기사 원본 사진 추출 실패: {e}")
+    return None
+
 def get_real_image(keyword):
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     }
     
     keywords_to_try = [
-        f"{keyword} 고화질" if not any(c.isascii() for c in keyword) else keyword,
+        f"{keyword} 뉴스 보도",
         keyword,
-        "뉴스 속보 현장",
-        "한국 뉴스 속보"
+        "한국 뉴스 현장"
     ]
     
     for kw in keywords_to_try:
-        # 1. Bing 이미지 크롤링 (Render 서버 차단 회피율이 가장 높음)
         try:
             bing_url = f"https://www.bing.com/images/search?q={urllib.parse.quote(kw)}"
-            bing_res = requests.get(bing_url, headers=headers, timeout=10)
-            
-            # HTML 안에서 이미지 URL만 쏙 빼내는 정규식
+            bing_res = requests.get(bing_url, headers=headers, timeout=8)
             img_urls = re.findall(r'"murl":"(.*?)"', bing_res.text)
             
-            for img_url in img_urls[:7]:
+            for img_url in img_urls[:5]:
                 try:
-                    resp = requests.get(img_url, headers=headers, timeout=7)
+                    resp = requests.get(img_url, headers=headers, timeout=5)
                     if resp.status_code == 200:
                         return Image.open(io.BytesIO(resp.content)).convert("RGB")
                 except: continue
-        except Exception as e:
-            print(f"Bing 검색 에러: {e}")
-
-        # 2. DuckDuckGo (Bing 실패 시 2차 시도)
+        except: pass
+        
         try:
-            results = DDGS().images(kw, max_results=5)
+            results = DDGS().images(kw, max_results=3)
             for res in results:
                 img_url = res.get('image')
                 if img_url:
                     try:
-                        resp = requests.get(img_url, headers=headers, timeout=7)
+                        resp = requests.get(img_url, headers=headers, timeout=5)
                         if resp.status_code == 200:
                             return Image.open(io.BytesIO(resp.content)).convert("RGB")
                     except: continue
-        except:
-            pass
+        except: pass
             
-    # 정말 모든 사이트에서 차단당했을 때의 최후 수단
-    return Image.new("RGB", (1080, 1350), (45, 45, 45))
+    # 최후의 보루: 회색 화면 대신 깔끔한 뉴스 스튜디오 배경 이미지 사용
+    try:
+        fallback_url = "https://images.unsplash.com/photo-1585829365295-ab7cd400c167?q=80&w=1080&auto=format&fit=crop"
+        res = requests.get(fallback_url, headers=headers, timeout=5)
+        if res.status_code == 200:
+            return Image.open(io.BytesIO(res.content)).convert("RGB")
+    except:
+        pass
+        
+    return Image.new("RGB", (1080, 1350), (30, 30, 30))
 
 # ==========================================
 # 🎨 카드뉴스 디자인 (IMG_9445.jpg 스타일 하단 그라데이션)
@@ -288,17 +306,23 @@ def wrap_korean_text(text, max_chars_per_line):
     return "\n".join(lines)
 
 def generate_single_card(ai_data):
-    keyword = ai_data.get("검색키워드", "뉴스 보도")
-    img = get_real_image(keyword)
+    article_link = ai_data.get("link")
+    
+    # 1순위: 기사 링크에 직접 들어가서 언론사 원본 사진 가져오기 (가장 정확함!)
+    img = get_article_original_image(article_link)
+    
+    # 2순위: 원본 사진이 없으면 키워드로 검색해서 가져오기
+    if img is None:
+        keyword = ai_data.get("검색키워드", "뉴스 보도")
+        img = get_real_image(keyword)
 
     bg = img.resize((1080, 1350))
     gradient = Image.new('RGBA', (1080, 1350), (0,0,0,0))
     draw_grad = ImageDraw.Draw(gradient)
     
-    # ⭐️ 사용자가 원한 [IMG_9445.jpg] 느낌의 완벽한 하단 그라데이션
+    # ⭐️ [IMG_9445.jpg] 스타일 하단 그라데이션
     for i in range(750, 1350):
         ratio = (i - 750) / 600
-        # 자연스러운 스무딩을 위해 1.5제곱 처리 (아래로 갈수록 확 까매지게)
         alpha = int(255 * (ratio ** 1.5))
         draw_grad.line([(0, i), (1080, i)], fill=(0, 0, 0, alpha))
     bg.paste(gradient, mask=gradient)
@@ -314,7 +338,6 @@ def generate_single_card(ai_data):
     title_text = ai_data.get("제목", "충격적인 소식")
     wrapped_title = wrap_korean_text(title_text, max_chars_per_line=11)
 
-    # 텍스트 배치
     d.text((70, 780), f"@{MY_INSTAGRAM_ID}", fill=(200, 200, 200), font=font_cat)
     d.rectangle([65, 840, 65 + len(category)*45 + 30, 910], fill=(220, 38, 38))
     d.text((80, 850), category, fill=(255,255,255), font=font_cat)
@@ -376,6 +399,8 @@ async def process_and_send(update_or_query, selected_news):
 
     try:
         ai_data = process_news_with_ai(selected_news)
+        ai_data["link"] = selected_news.get("link") # 기사 원본 링크 전달
+        
         file_path = generate_single_card(ai_data)
 
         await message_target.reply_photo(photo=open(file_path, "rb"))
